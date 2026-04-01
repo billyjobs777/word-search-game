@@ -113,7 +113,7 @@ function lum(hex) {
 
 // ─── Canvas drawing helpers ───
 
-function drawPuzzlePage(ctx, puzzle, bg, fg, offsetY, totalW) {
+function drawPuzzlePage(ctx, puzzle, bg, fg, offsetY, totalW, showWords) {
   const gs = puzzle.gridSize;
   const cellPx = 44;
   const pad = 48;
@@ -123,12 +123,16 @@ function drawPuzzlePage(ctx, puzzle, bg, fg, offsetY, totalW) {
   const fgMid = hexToRgba(fg, 0.6);
   const gridLine = hexToRgba(fg, 0.1);
 
+  let wordBlockH = 24; // just bottom padding when no words
   const wordCols = gs <= 12 ? 2 : gs <= 16 ? 3 : 4;
   const wordFs = 16;
   const wordLh = wordFs + 10;
   const sorted = [...puzzle.words].sort();
-  const wordRows = Math.ceil(sorted.length / wordCols);
-  const wordBlockH = wordRows * wordLh + 48;
+
+  if (showWords) {
+    const wordRows = Math.ceil(sorted.length / wordCols);
+    wordBlockH = wordRows * wordLh + 48;
+  }
 
   const pageH = titleH + gridPx + wordBlockH + pad * 2;
 
@@ -175,27 +179,29 @@ function drawPuzzlePage(ctx, puzzle, bg, fg, offsetY, totalW) {
     }
   }
 
-  // Word list
-  const wlY = gy + gridPx + 36;
-  ctx.fillStyle = fgDim;
-  ctx.font = "bold 10px monospace";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "alphabetic";
-  ctx.fillText("WORDS TO FIND", totalW / 2, wlY);
+  // Word list (only if showWords)
+  if (showWords) {
+    const wlY = gy + gridPx + 36;
+    ctx.fillStyle = fgDim;
+    ctx.font = "bold 10px monospace";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "alphabetic";
+    ctx.fillText("WORDS TO FIND", totalW / 2, wlY);
 
-  const colW = gridPx / wordCols;
-  ctx.font = `bold ${wordFs}px monospace`;
-  ctx.textAlign = "left";
-  sorted.forEach((word, i) => {
-    const col = i % wordCols, row = Math.floor(i / wordCols);
-    const wx = gx + col * colW + 12, wy = wlY + 22 + row * wordLh;
-    ctx.fillStyle = fgMid;
-    ctx.beginPath();
-    ctx.arc(wx, wy + wordFs / 2 - 1, 3, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = fg;
-    ctx.fillText(word, wx + 12, wy + wordFs - 2);
-  });
+    const colW = gridPx / wordCols;
+    ctx.font = `bold ${wordFs}px monospace`;
+    ctx.textAlign = "left";
+    sorted.forEach((word, i) => {
+      const col = i % wordCols, row = Math.floor(i / wordCols);
+      const wx = gx + col * colW + 12, wy = wlY + 22 + row * wordLh;
+      ctx.fillStyle = fgMid;
+      ctx.beginPath();
+      ctx.arc(wx, wy + wordFs / 2 - 1, 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = fg;
+      ctx.fillText(word, wx + 12, wy + wordFs - 2);
+    });
+  }
 
   return pageH;
 }
@@ -351,31 +357,36 @@ export default function WordSearch() {
     const gridPx = gs * cellPx;
     const totalW = gridPx + pad * 2;
 
-    // Measure pages
     const canvas = document.createElement("canvas");
     const ctx = canvas.getContext("2d");
 
-    if (mode === "puzzle") {
-      canvas.width = totalW * 2; canvas.height = 2;
-      ctx.scale(2, 2);
-      const ph = drawPuzzlePage(ctx, puzzle, bgColor, fgColor, 0, totalW);
-      ctx.resetTransform();
-      canvas.width = totalW * 2; canvas.height = ph * 2;
-      ctx.scale(2, 2);
-      drawPuzzlePage(ctx, puzzle, bgColor, fgColor, 0, totalW);
-    } else if (mode === "answer") {
-      canvas.width = totalW * 2; canvas.height = 2;
-      ctx.scale(2, 2);
-      const ah = drawAnswerPage(ctx, puzzle, bgColor, fgColor, 0, totalW);
-      ctx.resetTransform();
-      canvas.width = totalW * 2; canvas.height = ah * 2;
-      ctx.scale(2, 2);
-      drawAnswerPage(ctx, puzzle, bgColor, fgColor, 0, totalW);
-    } else {
-      // Both — measure first
+    const measureAndDraw = (drawFn) => {
+      // Measure pass
       canvas.width = totalW * 2; canvas.height = 4;
       ctx.scale(2, 2);
-      const ph = drawPuzzlePage(ctx, puzzle, bgColor, fgColor, 0, totalW);
+      const h = drawFn(0);
+      ctx.resetTransform();
+      // Real pass
+      canvas.width = totalW * 2; canvas.height = h * 2;
+      ctx.scale(2, 2);
+      drawFn(0);
+      return h;
+    };
+
+    if (mode === "puzzle") {
+      // Grid only, no word list
+      measureAndDraw((y) => drawPuzzlePage(ctx, puzzle, bgColor, fgColor, y, totalW, false));
+    } else if (mode === "puzzlewords") {
+      // Grid + words to find
+      measureAndDraw((y) => drawPuzzlePage(ctx, puzzle, bgColor, fgColor, y, totalW, true));
+    } else if (mode === "answer") {
+      // Answer list only
+      measureAndDraw((y) => drawAnswerPage(ctx, puzzle, bgColor, fgColor, y, totalW));
+    } else {
+      // Both: grid (no words) + answer list
+      canvas.width = totalW * 2; canvas.height = 4;
+      ctx.scale(2, 2);
+      const ph = drawPuzzlePage(ctx, puzzle, bgColor, fgColor, 0, totalW, false);
       ctx.resetTransform();
       canvas.width = totalW * 2; canvas.height = 4;
       ctx.scale(2, 2);
@@ -385,8 +396,7 @@ export default function WordSearch() {
       const totalH = ph + sep + ah;
       canvas.width = totalW * 2; canvas.height = totalH * 2;
       ctx.scale(2, 2);
-      drawPuzzlePage(ctx, puzzle, bgColor, fgColor, 0, totalW);
-      // Separator
+      drawPuzzlePage(ctx, puzzle, bgColor, fgColor, 0, totalW, false);
       ctx.fillStyle = bgColor;
       ctx.fillRect(0, ph, totalW, sep);
       ctx.setLineDash([4, 4]);
@@ -511,11 +521,12 @@ export default function WordSearch() {
             <span style={{ fontSize: "9px", color: "#78716c", transform: openMenu === "export" ? "rotate(180deg)" : "", transition: "transform .2s", display: "inline-block" }}>▾</span>
           </button>
           {openMenu === "export" && (
-            <div style={{ position: "absolute", top: "calc(100% + 4px)", right: 0, background: "#1c1917", border: "1px solid #292524", borderRadius: "10px", padding: "4px", zIndex: 70, minWidth: "180px", animation: "fadeIn .12s ease-out", boxShadow: "0 10px 30px rgba(0,0,0,.6)" }}>
+            <div style={{ position: "absolute", top: "calc(100% + 4px)", right: 0, background: "#1c1917", border: "1px solid #292524", borderRadius: "10px", padding: "4px", zIndex: 70, minWidth: "210px", animation: "fadeIn .12s ease-out", boxShadow: "0 10px 30px rgba(0,0,0,.6)" }}>
               {[
                 { mode: "puzzle", label: "Puzzle Only", icon: "🧩" },
+                { mode: "puzzlewords", label: "Puzzle + Words", icon: "📝" },
                 { mode: "answer", label: "Answers Only", icon: "🔑" },
-                { mode: "both", label: "Both", icon: "📄" },
+                { mode: "both", label: "Puzzle + Answers", icon: "📄" },
               ].map(opt => (
                 <button key={opt.mode} className="dd-item" onClick={() => exportImage(opt.mode)} style={{ display: "flex", alignItems: "center", gap: "8px", width: "100%", padding: "9px 12px", background: "transparent", border: "1px solid transparent", borderRadius: "7px", cursor: "pointer", transition: "all .12s", marginBottom: "1px" }}>
                   <span style={{ fontSize: "14px" }}>{opt.icon}</span>
